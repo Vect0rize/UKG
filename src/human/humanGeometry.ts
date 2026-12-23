@@ -65,6 +65,21 @@ function sdEllipsoid(
   return (k0 * (k0 - 1.0)) / k1;
 }
 
+function sdBox(
+  px: number, py: number, pz: number,
+  cx: number, cy: number, cz: number,
+  bx: number, by: number, bz: number,
+  r = 0.0
+): number {
+  const dx = Math.abs(px - cx) - bx;
+  const dy = Math.abs(py - cy) - by;
+  const dz = Math.abs(pz - cz) - bz;
+  const ox = Math.max(dx, 0);
+  const oy = Math.max(dy, 0);
+  const oz = Math.max(dz, 0);
+  return Math.sqrt(ox * ox + oy * oy + oz * oz) + Math.min(Math.max(dx, dy, dz), 0) - r;
+}
+
 function sdCapsule(
   px: number, py: number, pz: number,
   ax: number, ay: number, az: number,
@@ -127,208 +142,237 @@ function baseFaceSDF(ax: number, y: number, pz: number, jawWidth = 1.0, browHeav
 
 export function humanSDF(px: number, py: number, pz: number, modelId: HumanModelId = 'male'): number {
   const ax = Math.abs(px);
-  const y = py + 0.39; // py = y - 0.39
+  const y = py + 0.39;
 
   let dHead = 1e5;
   let dNeck = 1e5;
   let dTorso = 1e5;
   let dArms = 1e5;
 
-  if (modelId === 'male' || modelId === 'trump') {
+  if (modelId === 'male') {
     if (y > 0.56) {
       dHead = baseFaceSDF(ax, y, pz, 1.0, 1.0);
-      if (modelId === 'trump') {
-        // Signature swept-forward pompadour & side-swept hair crest
-        const mainQuiff = sdEllipsoid(px - 0.008, y, pz, 0.005, 0.878, 0.028, 0.080, 0.044, 0.086);
-        const frontWave = sdCapsule(px, y, pz, -0.062, 0.862, 0.056, 0.064, 0.880, 0.062, 0.028, 0.032);
-        const sideHair = sdEllipsoid(ax, y, pz, 0.068, 0.815, -0.005, 0.024, 0.052, 0.072);
-        dHead = smin(dHead, mainQuiff, 0.018);
-        dHead = smin(dHead, frontWave, 0.016);
-        dHead = smin(dHead, sideHair, 0.014);
-      }
     }
 
     if (y > 0.42 && y < 0.72) {
-      const neckCol = sdCapsule(ax, y, pz, 0, 0.675, -0.010, 0, 0.535, -0.005, 0.048, 0.056);
+      const neckCol = sdCapsule(ax, y, pz, 0, 0.675, -0.010, 0, 0.535, -0.005, 0.049, 0.058);
       const scm = sdCapsule(ax, y, pz, 0.036, 0.640, -0.014, 0.012, 0.545, 0.042, 0.013, 0.011);
-      const trap = sdCapsule(ax, y, pz, 0.034, 0.605, -0.022, 0.155, 0.515, -0.010, 0.032, 0.034);
-      const clavicle = sdCapsule(ax, y, pz, 0.018, 0.540, 0.048, 0.148, 0.525, 0.014, 0.011, 0.010);
+      const trap = sdCapsule(ax, y, pz, 0.034, 0.605, -0.022, 0.160, 0.515, -0.010, 0.034, 0.036);
+      const clavicle = sdCapsule(ax, y, pz, 0.018, 0.540, 0.048, 0.150, 0.525, 0.014, 0.011, 0.010);
       dNeck = smin(smin(neckCol, scm, 0.014), trap, 0.030);
       dNeck = smin(dNeck, clavicle, 0.014);
     }
 
     if (y < 0.58) {
       const t = clamp((0.55 - y) / 0.90, 0.0, 1.0);
-      const suitBoost = modelId === 'trump' ? 0.016 : 0.0;
-      const rx = 0.162 + suitBoost - 0.032 * Math.sin(t * Math.PI * 0.85) + 0.016 * t;
-      const rz = 0.102 + suitBoost * 0.7 - 0.014 * Math.sin(t * Math.PI * 0.8);
+      const rx = 0.168 - 0.028 * Math.sin(t * Math.PI * 0.85) + 0.016 * t;
+      const rz = 0.106 - 0.012 * Math.sin(t * Math.PI * 0.8);
       const zCenter = 0.004 + 0.008 * Math.sin(t * Math.PI);
       const radial = Math.sqrt((ax / rx) ** 2 + ((pz - zCenter) / rz) ** 2);
       dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.54, 0.055);
-
-      if (modelId === 'trump') {
-        // Tailored suit lapels + tie ridge
-        const lapel = sdCapsule(ax, y, pz, 0.058, 0.535, 0.068, 0.014, 0.290, 0.105, 0.016, 0.012);
-        const tie = sdCapsule(ax, y, pz, 0, 0.520, 0.088, 0, 0.160, 0.106, 0.014, 0.018);
-        dTorso = smin(dTorso, lapel, 0.010);
-        dTorso = smin(dTorso, tie, 0.008);
-      } else {
-        const pecs = sdEllipsoid(ax, y, pz, 0.072, 0.435, 0.064, 0.074, 0.058, 0.040);
-        dTorso = smin(dTorso, pecs, 0.030);
-      }
+      const pecs = sdEllipsoid(ax, y, pz, 0.074, 0.435, 0.066, 0.076, 0.060, 0.042);
+      dTorso = smin(dTorso, pecs, 0.030);
     }
 
     if (ax > 0.10 && y < 0.57) {
-      const pad = modelId === 'trump' ? 0.012 : 0.0;
-      const deltoid = sdEllipsoid(ax, y, pz, 0.178 + pad, 0.495, -0.006, 0.054 + pad * 0.6, 0.058, 0.052);
-      const upperArm = sdCapsule(ax, y, pz, 0.186 + pad, 0.482, -0.006, 0.222 + pad, 0.220, -0.018, 0.048 + pad * 0.5, 0.039 + pad * 0.5);
-      const forearm = sdCapsule(ax, y, pz, 0.222 + pad, 0.220, -0.018, 0.242 + pad, -0.360, 0.020, 0.040 + pad * 0.5, 0.032 + pad * 0.4);
+      const deltoid = sdEllipsoid(ax, y, pz, 0.184, 0.495, -0.006, 0.056, 0.060, 0.054);
+      const upperArm = sdCapsule(ax, y, pz, 0.192, 0.482, -0.006, 0.228, 0.220, -0.018, 0.050, 0.041);
+      const forearm = sdCapsule(ax, y, pz, 0.228, 0.220, -0.018, 0.248, -0.360, 0.020, 0.042, 0.034);
       dArms = smin(smin(deltoid, upperArm, 0.028), forearm, 0.024);
     }
-  } else if (modelId === 'female') {
+  } else if (modelId === 'trump') {
     if (y > 0.54) {
-      dHead = baseFaceSDF(ax, y, pz, 0.86, 0.78);
-      // Flowing shoulder-length hair & crown volume
-      const hairCrown = sdEllipsoid(ax, y, pz, 0, 0.805, -0.020, 0.086, 0.098, 0.102);
-      const hairSide = sdCapsule(ax, y, pz, 0.068, 0.790, -0.025, 0.084, 0.560, -0.032, 0.030, 0.026);
-      const hairBack = sdEllipsoid(ax, y, pz, 0, 0.675, -0.072, 0.088, 0.130, 0.042);
-      dHead = smin(dHead, hairCrown, 0.016);
-      dHead = smin(dHead, hairSide, 0.018);
-      dHead = smin(dHead, hairBack, 0.020);
+      dHead = baseFaceSDF(ax, y, pz, 1.08, 1.02);
+      // Iconic tall swept-forward pompadour & full side-swept hair volume
+      const mainQuiff = sdEllipsoid(px - 0.010, y, pz, 0.008, 0.888, 0.034, 0.088, 0.052, 0.095);
+      const frontCrest = sdCapsule(px, y, pz, -0.068, 0.866, 0.068, 0.070, 0.892, 0.074, 0.034, 0.038);
+      const sideSweep = sdEllipsoid(ax, y, pz, 0.074, 0.818, -0.005, 0.028, 0.056, 0.076);
+      dHead = smin(dHead, mainQuiff, 0.018);
+      dHead = smin(dHead, frontCrest, 0.016);
+      dHead = smin(dHead, sideSweep, 0.014);
     }
 
     if (y > 0.42 && y < 0.72) {
-      const neckCol = sdCapsule(ax, y, pz, 0, 0.675, -0.008, 0, 0.540, -0.004, 0.039, 0.045);
-      const trap = sdCapsule(ax, y, pz, 0.028, 0.595, -0.018, 0.132, 0.520, -0.010, 0.024, 0.026);
-      dNeck = smin(neckCol, trap, 0.026);
+      const neckCol = sdCapsule(ax, y, pz, 0, 0.670, -0.008, 0, 0.535, -0.004, 0.054, 0.064);
+      const trap = sdCapsule(ax, y, pz, 0.036, 0.600, -0.020, 0.178, 0.520, -0.008, 0.036, 0.038);
+      dNeck = smin(neckCol, trap, 0.030);
     }
 
     if (y < 0.58) {
       const t = clamp((0.55 - y) / 0.90, 0.0, 1.0);
-      // Hourglass waist taper & hip flare
-      const rx = 0.136 - 0.034 * Math.sin(t * Math.PI * 0.95) + 0.028 * Math.pow(t, 1.6);
-      const rz = 0.088 - 0.016 * Math.sin(t * Math.PI * 0.9) + 0.012 * Math.pow(t, 1.6);
-      const zCenter = 0.004 + 0.010 * Math.sin(t * Math.PI);
+      // Broad, fuller tailored suit-jacket build (not skinny)
+      const rx = 0.194 - 0.010 * Math.sin(t * Math.PI * 0.75) + 0.016 * t;
+      const rz = 0.128 + 0.012 * Math.sin(t * Math.PI * 0.85);
+      const zCenter = 0.008 + 0.010 * Math.sin(t * Math.PI);
       const radial = Math.sqrt((ax / rx) ** 2 + ((pz - zCenter) / rz) ** 2);
-      dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.54, 0.050);
+      dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.54, 0.055);
 
-      const bust = sdEllipsoid(ax, y, pz, 0.056, 0.425, 0.062, 0.054, 0.052, 0.044);
-      dTorso = smin(dTorso, bust, 0.026);
+      // Wide suit lapels & signature long tie
+      const lapel = sdCapsule(ax, y, pz, 0.068, 0.535, 0.082, 0.016, 0.275, 0.132, 0.020, 0.014);
+      const tie = sdCapsule(ax, y, pz, 0, 0.525, 0.105, 0, 0.110, 0.134, 0.016, 0.022);
+      dTorso = smin(dTorso, lapel, 0.010);
+      dTorso = smin(dTorso, tie, 0.008);
     }
 
-    if (ax > 0.09 && y < 0.56) {
-      const deltoid = sdEllipsoid(ax, y, pz, 0.150, 0.500, -0.006, 0.040, 0.044, 0.040);
-      const upperArm = sdCapsule(ax, y, pz, 0.156, 0.488, -0.006, 0.184, 0.220, -0.015, 0.035, 0.029);
-      const forearm = sdCapsule(ax, y, pz, 0.184, 0.220, -0.015, 0.198, -0.360, 0.018, 0.030, 0.024);
-      dArms = smin(smin(deltoid, upperArm, 0.024), forearm, 0.020);
+    if (ax > 0.12 && y < 0.57) {
+      // Structured suit-jacket shoulders & sleeves
+      const shoulderPad = sdEllipsoid(ax, y, pz, 0.208, 0.500, -0.004, 0.064, 0.060, 0.060);
+      const sleeveUpper = sdCapsule(ax, y, pz, 0.214, 0.486, -0.004, 0.252, 0.220, -0.012, 0.058, 0.052);
+      const sleeveLower = sdCapsule(ax, y, pz, 0.252, 0.220, -0.012, 0.270, -0.360, 0.024, 0.052, 0.044);
+      dArms = smin(smin(shoulderPad, sleeveUpper, 0.026), sleeveLower, 0.024);
+    }
+  } else if (modelId === 'female') {
+    if (y > 0.54) {
+      dHead = baseFaceSDF(ax, y, pz, 0.88, 0.78);
+      // Full wavy hair framing the face and cascading onto shoulders
+      const hairCrown = sdEllipsoid(ax, y, pz, 0, 0.808, -0.022, 0.092, 0.102, 0.106);
+      const hairSide = sdCapsule(ax, y, pz, 0.072, 0.790, -0.020, 0.094, 0.535, -0.028, 0.036, 0.032);
+      const hairBack = sdEllipsoid(ax, y, pz, 0, 0.665, -0.076, 0.096, 0.145, 0.048);
+      dHead = smin(dHead, hairCrown, 0.018);
+      dHead = smin(dHead, hairSide, 0.020);
+      dHead = smin(dHead, hairBack, 0.022);
+    }
+
+    if (y > 0.42 && y < 0.72) {
+      const neckCol = sdCapsule(ax, y, pz, 0, 0.675, -0.008, 0, 0.540, -0.004, 0.042, 0.048);
+      const trap = sdCapsule(ax, y, pz, 0.030, 0.595, -0.018, 0.148, 0.520, -0.010, 0.028, 0.030);
+      dNeck = smin(neckCol, trap, 0.028);
+    }
+
+    if (y < 0.58) {
+      const t = clamp((0.55 - y) / 0.90, 0.0, 1.0);
+      // Realistic average female proportions: natural shoulders/ribcage, gentle waist, full hips
+      const rx = 0.158 - 0.032 * Math.sin(t * Math.PI * 0.95) + 0.036 * Math.pow(t, 1.45);
+      const rz = 0.104 - 0.016 * Math.sin(t * Math.PI * 0.9) + 0.022 * Math.pow(t, 1.45);
+      const zCenter = 0.004 + 0.012 * Math.sin(t * Math.PI);
+      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - zCenter) / rz) ** 2);
+      dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.54, 0.052);
+
+      // Natural bust & soft hip fullness
+      const bust = sdEllipsoid(ax, y, pz, 0.064, 0.420, 0.072, 0.064, 0.058, 0.052);
+      const hips = sdEllipsoid(ax, y, pz, 0.052, 0.020, 0.005, 0.132, 0.140, 0.112);
+      dTorso = smin(dTorso, bust, 0.028);
+      dTorso = smin(dTorso, hips, 0.042);
+    }
+
+    if (ax > 0.10 && y < 0.56) {
+      const deltoid = sdEllipsoid(ax, y, pz, 0.172, 0.498, -0.006, 0.048, 0.052, 0.048);
+      const upperArm = sdCapsule(ax, y, pz, 0.178, 0.486, -0.006, 0.210, 0.220, -0.015, 0.044, 0.038);
+      const forearm = sdCapsule(ax, y, pz, 0.210, 0.220, -0.015, 0.228, -0.360, 0.018, 0.038, 0.030);
+      dArms = smin(smin(deltoid, upperArm, 0.026), forearm, 0.022);
     }
   } else if (modelId === 'vader') {
     if (y > 0.54) {
-      // Iconic Vader flared samurai helmet dome + triangular respirator mask
-      const dome = sdEllipsoid(ax, y, pz, 0, 0.810, -0.005, 0.088, 0.105, 0.105);
-      const skirt = sdCapsule(ax, y, pz, 0.048, 0.775, -0.025, 0.105, 0.635, -0.045, 0.045, 0.042);
-      const brow = sdCapsule(ax, y, pz, 0, 0.778, 0.096, 0.068, 0.764, 0.065, 0.016, 0.014);
-      const maskTri = sdCapsule(ax, y, pz, 0, 0.742, 0.095, 0, 0.652, 0.115, 0.028, 0.044);
-      const cheekSlope = sdCapsule(ax, y, pz, 0.062, 0.725, 0.040, 0.026, 0.656, 0.098, 0.024, 0.022);
-      dHead = smin(dome, skirt, 0.024);
+      // Iconic Vader wide flared samurai helmet + triangular respirator grill + vertical ridge
+      const dome = sdEllipsoid(ax, y, pz, 0, 0.816, -0.004, 0.094, 0.108, 0.108);
+      const flareWing = sdCapsule(ax, y, pz, 0.046, 0.775, -0.018, 0.122, 0.625, -0.038, 0.048, 0.048);
+      const centerRidge = sdCapsule(ax, y, pz, 0, 0.905, 0.045, 0, 0.775, 0.102, 0.010, 0.012);
+      const brow = sdCapsule(ax, y, pz, 0, 0.778, 0.100, 0.072, 0.762, 0.068, 0.018, 0.015);
+      const maskTri = sdCapsule(ax, y, pz, 0, 0.742, 0.098, 0, 0.648, 0.122, 0.032, 0.048);
+      const cheekSlope = sdCapsule(ax, y, pz, 0.066, 0.725, 0.042, 0.028, 0.654, 0.104, 0.026, 0.024);
+      dHead = smin(dome, flareWing, 0.024);
+      dHead = smin(dHead, centerRidge, 0.008);
       dHead = smin(dHead, brow, 0.010);
       dHead = smin(dHead, maskTri, 0.016);
       dHead = smin(dHead, cheekSlope, 0.016);
-      // Recessed menacing eye lenses
-      const lens = sdEllipsoid(ax, y, pz, 0.032, 0.752, 0.098, 0.020, 0.013, 0.015);
+      const lens = sdEllipsoid(ax, y, pz, 0.034, 0.752, 0.104, 0.022, 0.014, 0.016);
       dHead = smax(dHead, -lens, 0.005);
     }
 
     if (y > 0.42 && y < 0.72) {
-      dNeck = sdCapsule(ax, y, pz, 0, 0.670, -0.010, 0, 0.540, -0.005, 0.056, 0.068);
+      dNeck = sdCapsule(ax, y, pz, 0, 0.670, -0.010, 0, 0.540, -0.005, 0.058, 0.072);
     }
 
     if (y < 0.58) {
       const t = clamp((0.55 - y) / 0.90, 0.0, 1.0);
-      const rx = 0.178 - 0.025 * Math.sin(t * Math.PI * 0.85) + 0.020 * t;
-      const rz = 0.112;
-      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - 0.005) / rz) ** 2);
+      const rx = 0.192 - 0.022 * Math.sin(t * Math.PI * 0.85) + 0.020 * t;
+      const rz = 0.120;
+      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - 0.006) / rz) ** 2);
       dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.55, 0.050);
 
-      // Armored chest box & broad shoulder mantle
-      const chestBox = sdEllipsoid(ax, y, pz, 0, 0.395, 0.105, 0.048, 0.052, 0.022);
-      const cape = sdEllipsoid(ax, y, pz, 0, 0.16, -0.095, 0.295 + t * 0.06, 0.45, 0.032);
+      // Iconic rectangular chest control box + wide sweeping cape
+      const chestBox = sdBox(ax, y, pz, 0, 0.395, 0.122, 0.052, 0.056, 0.022, 0.008);
+      const cape = sdEllipsoid(ax, y, pz, 0, 0.14, -0.098, 0.365 + t * 0.07, 0.48, 0.036);
       dTorso = smin(dTorso, chestBox, 0.008);
       dTorso = smin(dTorso, cape, 0.028);
     }
 
-    if (ax > 0.11 && y < 0.58) {
-      const pauldron = sdEllipsoid(ax, y, pz, 0.200, 0.508, -0.005, 0.068, 0.052, 0.064);
-      const upperArm = sdCapsule(ax, y, pz, 0.208, 0.485, -0.006, 0.242, 0.220, -0.015, 0.052, 0.042);
-      const forearm = sdCapsule(ax, y, pz, 0.242, 0.220, -0.015, 0.262, -0.360, 0.020, 0.043, 0.035);
+    if (ax > 0.12 && y < 0.58) {
+      const pauldron = sdEllipsoid(ax, y, pz, 0.215, 0.508, -0.004, 0.076, 0.058, 0.070);
+      const upperArm = sdCapsule(ax, y, pz, 0.222, 0.485, -0.006, 0.258, 0.220, -0.015, 0.056, 0.046);
+      const forearm = sdCapsule(ax, y, pz, 0.258, 0.220, -0.015, 0.278, -0.360, 0.020, 0.048, 0.038);
       dArms = smin(smin(pauldron, upperArm, 0.024), forearm, 0.022);
     }
   } else if (modelId === 'hulk') {
     if (y > 0.54) {
-      dHead = baseFaceSDF(ax, y, pz, 1.24, 1.45);
-      // Thick tousled brow-heavy hair
-      const hair = sdEllipsoid(ax, y, pz, 0, 0.848, 0.005, 0.078, 0.050, 0.088);
-      dHead = smin(dHead, hair, 0.016);
+      // Heavy square Hulk jaw, massive brow ridge, tousled hair
+      dHead = baseFaceSDF(ax, y, pz, 1.32, 1.55);
+      const hair = sdEllipsoid(ax, y, pz, 0, 0.855, 0.005, 0.084, 0.054, 0.092);
+      dHead = smin(dHead, hair, 0.018);
     }
 
-    if (y > 0.40 && y < 0.72) {
-      // Massive bull neck & giant trapezius ridge
-      const neckCol = sdCapsule(ax, y, pz, 0, 0.675, -0.010, 0, 0.525, -0.005, 0.072, 0.095);
-      const trap = sdCapsule(ax, y, pz, 0.040, 0.660, -0.022, 0.225, 0.520, -0.012, 0.058, 0.055);
-      dNeck = smin(neckCol, trap, 0.036);
+    if (y > 0.38 && y < 0.72) {
+      // Monstrous bull neck & giant trapezius mounds rising toward the ears
+      const neckCol = sdCapsule(ax, y, pz, 0, 0.675, -0.010, 0, 0.520, -0.005, 0.082, 0.115);
+      const trap = sdCapsule(ax, y, pz, 0.042, 0.675, -0.022, 0.275, 0.525, -0.010, 0.074, 0.072);
+      dNeck = smin(neckCol, trap, 0.040);
     }
 
     if (y < 0.60) {
       const t = clamp((0.56 - y) / 0.91, 0.0, 1.0);
-      const rx = 0.235 - 0.055 * Math.sin(t * Math.PI * 0.8) + 0.015 * t;
-      const rz = 0.145 - 0.020 * Math.sin(t * Math.PI * 0.8);
-      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - 0.010) / rz) ** 2);
-      dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.56, 0.065);
+      // Massive barrel-chested superhero torso
+      const rx = 0.280 - 0.055 * Math.sin(t * Math.PI * 0.82) + 0.020 * t;
+      const rz = 0.175 - 0.022 * Math.sin(t * Math.PI * 0.8);
+      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - 0.015) / rz) ** 2);
+      dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.57, 0.070);
 
-      const pecs = sdEllipsoid(ax, y, pz, 0.105, 0.435, 0.096, 0.105, 0.082, 0.058);
-      dTorso = smin(dTorso, pecs, 0.032);
+      const pecs = sdEllipsoid(ax, y, pz, 0.122, 0.430, 0.124, 0.126, 0.095, 0.068);
+      const abs = sdEllipsoid(ax, y, pz, 0.055, 0.210, 0.145, 0.068, 0.110, 0.040);
+      dTorso = smin(dTorso, pecs, 0.036);
+      dTorso = smin(dTorso, abs, 0.032);
     }
 
-    if (ax > 0.14 && y < 0.58) {
-      const deltoid = sdEllipsoid(ax, y, pz, 0.260, 0.495, -0.006, 0.088, 0.088, 0.084);
-      const upperArm = sdCapsule(ax, y, pz, 0.270, 0.478, -0.006, 0.312, 0.200, -0.015, 0.082, 0.070);
-      const forearm = sdCapsule(ax, y, pz, 0.312, 0.200, -0.015, 0.335, -0.360, 0.025, 0.072, 0.056);
-      dArms = smin(smin(deltoid, upperArm, 0.034), forearm, 0.030);
+    if (ax > 0.16 && y < 0.60) {
+      // Huge boulder deltoids, thick biceps & forearms
+      const deltoid = sdEllipsoid(ax, y, pz, 0.305, 0.498, -0.004, 0.112, 0.110, 0.104);
+      const upperArm = sdCapsule(ax, y, pz, 0.320, 0.478, -0.004, 0.368, 0.195, -0.012, 0.104, 0.090);
+      const forearm = sdCapsule(ax, y, pz, 0.368, 0.195, -0.012, 0.392, -0.360, 0.030, 0.090, 0.072);
+      dArms = smin(smin(deltoid, upperArm, 0.038), forearm, 0.034);
     }
   } else if (modelId === 'doom') {
     if (y > 0.54) {
-      // Sculpted faceplate inside pointed medieval hood
-      dHead = baseFaceSDF(ax, y, pz, 1.02, 1.15);
-      const hoodCrown = sdCapsule(ax, y, pz, 0, 0.845, -0.015, 0, 0.915, 0.010, 0.098, 0.028);
-      const hoodSide = sdCapsule(ax, y, pz, 0.078, 0.810, 0.012, 0.098, 0.575, -0.015, 0.036, 0.044);
-      const hoodBack = sdEllipsoid(ax, y, pz, 0, 0.755, -0.045, 0.105, 0.155, 0.088);
-      dHead = smin(dHead, hoodCrown, 0.022);
-      dHead = smin(dHead, hoodSide, 0.018);
+      // Iconic pointed medieval hood framing a sculpted steel faceplate
+      dHead = baseFaceSDF(ax, y, pz, 1.05, 1.25);
+      const hoodPeak = sdCapsule(ax, y, pz, 0, 0.855, -0.012, 0, 0.935, 0.018, 0.106, 0.024);
+      const hoodSide = sdCapsule(ax, y, pz, 0.082, 0.820, 0.014, 0.106, 0.570, -0.015, 0.040, 0.050);
+      const hoodBack = sdEllipsoid(ax, y, pz, 0, 0.755, -0.048, 0.112, 0.165, 0.095);
+      dHead = smin(dHead, hoodPeak, 0.022);
+      dHead = smin(dHead, hoodSide, 0.020);
       dHead = smin(dHead, hoodBack, 0.022);
     }
 
     if (y > 0.42 && y < 0.72) {
-      dNeck = sdCapsule(ax, y, pz, 0, 0.670, -0.010, 0, 0.540, -0.005, 0.055, 0.072);
+      dNeck = sdCapsule(ax, y, pz, 0, 0.670, -0.010, 0, 0.540, -0.005, 0.058, 0.076);
     }
 
     if (y < 0.58) {
       const t = clamp((0.55 - y) / 0.90, 0.0, 1.0);
-      const rx = 0.174 - 0.026 * Math.sin(t * Math.PI * 0.85) + 0.020 * t;
-      const rz = 0.110;
-      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - 0.005) / rz) ** 2);
+      const rx = 0.188 - 0.024 * Math.sin(t * Math.PI * 0.85) + 0.020 * t;
+      const rz = 0.118;
+      const radial = Math.sqrt((ax / rx) ** 2 + ((pz - 0.006) / rz) ** 2);
       dTorso = smax((radial - 1.0) * Math.min(rx, rz), y - 0.55, 0.050);
 
-      // Cloak clasps & sweeping cape
-      const clasp = sdSphere(ax, y, pz, 0.095, 0.490, 0.095, 0.026);
-      const cloak = sdEllipsoid(ax, y, pz, 0, 0.16, -0.092, 0.305 + t * 0.06, 0.46, 0.036);
+      // Large twin cloak clasps + sweeping regal cape
+      const clasp = sdSphere(ax, y, pz, 0.102, 0.492, 0.105, 0.032);
+      const cloak = sdEllipsoid(ax, y, pz, 0, 0.14, -0.095, 0.370 + t * 0.07, 0.48, 0.040);
       dTorso = smin(dTorso, clasp, 0.010);
       dTorso = smin(dTorso, cloak, 0.030);
     }
 
-    if (ax > 0.11 && y < 0.58) {
-      const pauldron = sdEllipsoid(ax, y, pz, 0.196, 0.505, -0.005, 0.066, 0.060, 0.062);
-      const upperArm = sdCapsule(ax, y, pz, 0.205, 0.485, -0.006, 0.240, 0.220, -0.015, 0.052, 0.042);
-      const forearm = sdCapsule(ax, y, pz, 0.240, 0.220, -0.015, 0.258, -0.360, 0.020, 0.044, 0.036);
+    if (ax > 0.12 && y < 0.58) {
+      const pauldron = sdEllipsoid(ax, y, pz, 0.210, 0.506, -0.004, 0.074, 0.066, 0.068);
+      const upperArm = sdCapsule(ax, y, pz, 0.218, 0.485, -0.006, 0.254, 0.220, -0.015, 0.056, 0.046);
+      const forearm = sdCapsule(ax, y, pz, 0.254, 0.220, -0.015, 0.274, -0.360, 0.020, 0.048, 0.038);
       dArms = smin(smin(pauldron, upperArm, 0.024), forearm, 0.022);
     }
   }
@@ -376,14 +420,14 @@ interface SeedBox {
 }
 
 function getBoxesForModel(modelId: HumanModelId): SeedBox[] {
-  const wide = modelId === 'hulk' ? 0.10 : modelId === 'vader' || modelId === 'doom' ? 0.06 : 0.0;
+  const wide = modelId === 'hulk' ? 0.22 : modelId === 'vader' || modelId === 'doom' ? 0.14 : modelId === 'trump' ? 0.06 : 0.02;
   return [
-    { minX: -0.105, maxX: 0.105, minY: 0.230, maxY: 0.540, minZ: 0.010, maxZ: 0.145, weight: 0.25, faceMask: 1.0 },
-    { minX: -0.125, maxX: 0.125, minY: 0.220, maxY: 0.555, minZ: -0.135, maxZ: 0.045, weight: 0.12, faceMask: 0.45 },
-    { minX: -0.165 - wide * 0.5, maxX: 0.165 + wide * 0.5, minY: 0.115, maxY: 0.275, minZ: -0.095, maxZ: 0.095, weight: 0.10, faceMask: 0.30 },
-    { minX: -0.240 - wide, maxX: 0.240 + wide, minY: -0.740, maxY: 0.165, minZ: -0.155, maxZ: 0.155, weight: 0.35, faceMask: 0.15 },
-    { minX: -0.340 - wide, maxX: -0.125, minY: -0.740, maxY: 0.180, minZ: -0.120, maxZ: 0.100, weight: 0.09, faceMask: 0.10 },
-    { minX: 0.125, maxX: 0.340 + wide, minY: -0.740, maxY: 0.180, minZ: -0.120, maxZ: 0.100, weight: 0.09, faceMask: 0.10 },
+    { minX: -0.115, maxX: 0.115, minY: 0.230, maxY: 0.560, minZ: 0.010, maxZ: 0.155, weight: 0.22, faceMask: 1.0 },
+    { minX: -0.145, maxX: 0.145, minY: 0.210, maxY: 0.580, minZ: -0.145, maxZ: 0.055, weight: 0.11, faceMask: 0.45 },
+    { minX: -0.185 - wide * 0.6, maxX: 0.185 + wide * 0.6, minY: 0.105, maxY: 0.295, minZ: -0.110, maxZ: 0.110, weight: 0.10, faceMask: 0.30 },
+    { minX: -0.250 - wide, maxX: 0.250 + wide, minY: -0.740, maxY: 0.175, minZ: -0.195, maxZ: 0.195, weight: 0.35, faceMask: 0.15 },
+    { minX: -0.340 - wide, maxX: -0.125, minY: -0.740, maxY: 0.200, minZ: -0.150, maxZ: 0.130, weight: 0.11, faceMask: 0.10 },
+    { minX: 0.125, maxX: 0.340 + wide, minY: -0.740, maxY: 0.200, minZ: -0.150, maxZ: 0.130, weight: 0.11, faceMask: 0.10 },
   ];
 }
 
@@ -407,7 +451,7 @@ export function generateHumanParticles(texSize: number, modelId: HumanModelId = 
 
   let idx = 0;
   let attempts = 0;
-  const maxAttempts = count * 18;
+  const maxAttempts = count * 20;
 
   while (idx < count && attempts < maxAttempts) {
     attempts++;
@@ -422,7 +466,7 @@ export function generateHumanParticles(texSize: number, modelId: HumanModelId = 
     let z = box.minZ + rng() * (box.maxZ - box.minZ);
 
     const d0 = humanSDF(x, y, z, modelId);
-    if (d0 > 0.115 || d0 < -0.095) continue;
+    if (d0 > 0.135 || d0 < -0.115) continue;
 
     let valid = true;
     for (let step = 0; step < 6; step++) {
@@ -432,7 +476,7 @@ export function generateHumanParticles(texSize: number, modelId: HumanModelId = 
       x -= d * normalVec.x;
       y -= d * normalVec.y;
       z -= d * normalVec.z;
-      if (Math.abs(x) > 0.55 || y < -0.82 || y > 0.62 || Math.abs(z) > 0.35) {
+      if (Math.abs(x) > 0.65 || y < -0.82 || y > 0.65 || Math.abs(z) > 0.40) {
         valid = false;
         break;
       }
@@ -495,7 +539,6 @@ export function generateHumanParticles(texSize: number, modelId: HumanModelId = 
     idx++;
   }
 
-  // Pad any unfilled tail slots by cloning existing surface points so texture size is always full
   for (let k = idx; k < count && idx > 0; k++) {
     const src = (k % idx) * 4;
     const dst = k * 4;
