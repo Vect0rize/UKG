@@ -122,64 +122,61 @@ const DEFAULT_FACE: FaceProfile = {
 };
 
 function baseFaceSDF(ax: number, y: number, pz: number, p: FaceProfile = DEFAULT_FACE): number {
-  const cranium = sdEllipsoid(ax, y, pz, 0, 0.785, -0.012, 0.074, 0.094, 0.092);
-  const forehead = sdEllipsoid(ax, y, pz, 0, 0.806, 0.032, 0.058, 0.052, 0.056);
-  let dHead = smin(cranium, forehead, 0.022);
+  const cranium = sdEllipsoid(ax, y, pz, 0, 0.790, -0.015, 0.074, 0.094, 0.094);
+  const forehead = sdEllipsoid(ax, y, pz, 0, 0.802, 0.028, 0.058, 0.054, 0.054);
+  let dHead = smin(cranium, forehead, 0.024);
 
-  // Subtle temple hollows so the brow & cheekbones pop in 3-point lighting
-  const templeHollow = sdEllipsoid(ax, y, pz, 0.068, 0.782, 0.026, 0.016, 0.026, 0.026);
+  // Solid maxillary/mandibular midface core so profile is never hollow or skull-like
+  const midfaceCore = sdEllipsoid(ax, y, pz, 0, 0.716, 0.036, 0.052 * p.jawWidth, 0.064, 0.048);
+  dHead = smin(dHead, midfaceCore, 0.022);
+
+  // Subtle temple contour
+  const templeHollow = sdEllipsoid(ax, y, pz, 0.068, 0.784, 0.024, 0.014, 0.024, 0.022);
   dHead = smax(dHead, -templeHollow, 0.012);
 
-  // Sculpted zygomatic cheekbones & jaw with distinct gonial angle
+  // Sculpted cheekbones & smooth jawline
   const cheek = sdEllipsoid(
     ax, y, pz,
-    0.044 * p.jawWidth, 0.742, 0.056,
-    0.025 * p.cheekProminence, 0.018 * p.cheekProminence, 0.028
+    0.042 * p.jawWidth, 0.742, 0.050,
+    0.024 * p.cheekProminence, 0.018 * p.cheekProminence, 0.024
   );
-  const jawAngle = sdSphere(ax, y, pz, 0.055 * p.jawWidth, 0.718, 0.008, 0.018);
-  const jaw = sdCapsule(ax, y, pz, 0.055 * p.jawWidth, 0.720, 0.008, 0.016 * p.chinWidth, 0.652, 0.072, 0.022, 0.018);
-  const chin = sdEllipsoid(ax, y, pz, 0, 0.652, 0.076, 0.022 * p.chinWidth, 0.018, 0.022);
+  const jawAngle = sdSphere(ax, y, pz, 0.052 * p.jawWidth, 0.716, 0.008, 0.018);
+  const jaw = sdCapsule(ax, y, pz, 0.052 * p.jawWidth, 0.716, 0.008, 0.016 * p.chinWidth, 0.656, 0.064, 0.022, 0.018);
+  const chin = sdEllipsoid(ax, y, pz, 0, 0.656, 0.068, 0.022 * p.chinWidth, 0.017, 0.018);
   dHead = smin(dHead, cheek, 0.016);
-  dHead = smin(dHead, jawAngle, 0.014);
+  dHead = smin(dHead, jawAngle, 0.016);
   dHead = smin(dHead, jaw, 0.018);
   dHead = smin(dHead, chin, 0.016);
 
-  // Defined supraorbital brow ridge
-  const brow = sdCapsule(ax, y, pz, 0.0, 0.775, 0.080, 0.044, 0.772, 0.068, 0.0105 * p.browHeavy, 0.0085 * p.browHeavy);
-  dHead = smin(dHead, brow, 0.008);
+  // Natural supraorbital brow ridge (reaches ~z=0.085)
+  const brow = sdCapsule(ax, y, pz, 0.0, 0.774, 0.075, 0.042, 0.771, 0.064, 0.0095 * p.browHeavy, 0.0075 * p.browHeavy);
+  dHead = smin(dHead, brow, 0.009);
 
-  // Deeper orbital sockets + upper/lower eyelid rims + eyeballs
-  const eyeSocket = sdEllipsoid(ax, y, pz, 0.030, 0.757, 0.086, 0.0185 * p.eyeScale, 0.0135 * p.eyeScale, 0.019);
+  // Subtle orbital socket + eyelids + eyeballs
+  const eyeSocket = sdEllipsoid(ax, y, pz, 0.029, 0.757, 0.080, 0.017 * p.eyeScale, 0.0115 * p.eyeScale, 0.014);
   dHead = smax(dHead, -eyeSocket, 0.007);
 
-  const eyeball = sdSphere(ax, y, pz, 0.030, 0.757, 0.073, 0.0125 * p.eyeScale);
-  const upperLid = sdCapsule(ax, y, pz, 0.018, 0.761, 0.081, 0.042, 0.760, 0.075, 0.0042, 0.0032);
-  const lowerLid = sdCapsule(ax, y, pz, 0.019, 0.750, 0.080, 0.041, 0.751, 0.074, 0.0035, 0.0028);
+  const eyeball = sdSphere(ax, y, pz, 0.029, 0.757, 0.071, 0.0115 * p.eyeScale);
+  const upperLid = sdCapsule(ax, y, pz, 0.018, 0.761, 0.078, 0.040, 0.760, 0.072, 0.0038, 0.0028);
   dHead = smin(dHead, eyeball, 0.0025);
   dHead = smin(dHead, upperLid, 0.003);
-  dHead = smin(dHead, lowerLid, 0.003);
 
-  // Crisp nasal bridge, tip, alar wings & subtle philtrum groove
-  const noseBridge = sdCapsule(ax, y, pz, 0, 0.772, 0.084, 0, 0.731, 0.107, 0.008 * p.noseWidth, 0.007 * p.noseWidth);
-  const noseTip = sdSphere(ax, y, pz, 0, 0.728, 0.108, 0.0095 * p.noseWidth);
-  const nostril = sdEllipsoid(ax, y, pz, 0.011 * p.noseWidth, 0.724, 0.094, 0.0072 * p.noseWidth, 0.0058, 0.0082);
-  dHead = smin(dHead, smin(smin(noseBridge, noseTip, 0.005), nostril, 0.0045), 0.0065);
+  // Natural nose projection (~z=0.098 at tip, proportional to forehead & chin)
+  const noseBridge = sdCapsule(ax, y, pz, 0, 0.768, 0.076, 0, 0.728, 0.095, 0.0075 * p.noseWidth, 0.0065 * p.noseWidth);
+  const noseTip = sdSphere(ax, y, pz, 0, 0.726, 0.096, 0.0085 * p.noseWidth);
+  const nostril = sdEllipsoid(ax, y, pz, 0.010 * p.noseWidth, 0.723, 0.086, 0.0065 * p.noseWidth, 0.0052, 0.0072);
+  dHead = smin(dHead, smin(smin(noseBridge, noseTip, 0.005), nostril, 0.0045), 0.007);
 
-  const philtrum = sdCapsule(ax, y, pz, 0, 0.720, 0.096, 0, 0.704, 0.095, 0.0032, 0.0032);
-  dHead = smax(dHead, -philtrum, 0.003);
+  // Natural lips seated cleanly on the midface (~z=0.088, not protruding)
+  const upperLip = sdCapsule(ax, y, pz, 0, 0.700, 0.083, 0.018, 0.698, 0.073, 0.0055 * p.lipFullness, 0.0035);
+  const lowerLip = sdCapsule(ax, y, pz, 0, 0.689, 0.081, 0.016, 0.689, 0.072, 0.0058 * p.lipFullness, 0.0035);
+  dHead = smin(dHead, upperLip, 0.006);
+  dHead = smin(dHead, lowerLip, 0.006);
 
-  // Sculpted lips + Cupid's bow + mentolabial chin crease
-  const upperLip = sdCapsule(ax, y, pz, 0, 0.701, 0.094, 0.020, 0.699, 0.082, 0.0068 * p.lipFullness, 0.0042);
-  const lowerLip = sdCapsule(ax, y, pz, 0, 0.688, 0.092, 0.018, 0.688, 0.081, 0.0074 * p.lipFullness, 0.0042);
-  dHead = smin(dHead, upperLip, 0.005);
-  dHead = smin(dHead, lowerLip, 0.005);
+  const mouthCleft = sdCapsule(ax, y, pz, 0, 0.694, 0.087, 0.018, 0.693, 0.076, 0.0018, 0.0012);
+  dHead = smax(dHead, -mouthCleft, 0.002);
 
-  const mouthCleft = sdCapsule(ax, y, pz, 0, 0.694, 0.097, 0.020, 0.693, 0.085, 0.0028, 0.0018);
-  const chinCrease = sdCapsule(ax, y, pz, 0, 0.676, 0.088, 0.016, 0.675, 0.082, 0.004, 0.003);
-  dHead = smax(dHead, -mouthCleft, 0.0025);
-  dHead = smax(dHead, -chinCrease, 0.004);
-
-  const ear = sdEllipsoid(ax, y, pz, 0.075, 0.748, -0.006, 0.009, 0.026, 0.016);
+  const ear = sdEllipsoid(ax, y, pz, 0.074, 0.748, -0.006, 0.009, 0.025, 0.015);
   dHead = smin(dHead, ear, 0.006);
   return dHead;
 }
@@ -243,11 +240,11 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
         cheekProminence: 1.14,
         noseWidth: 1.05,
       });
-      // Fuller jowl/cheek contour + signature tall swept-forward pompadour
-      const jowl = sdEllipsoid(ax, y, pz, 0.048, 0.695, 0.045, 0.024, 0.026, 0.026);
-      const mainQuiff = sdEllipsoid(px - 0.010, y, pz, 0.008, 0.888, 0.034, 0.088, 0.052, 0.095);
-      const frontCrest = sdCapsule(px, y, pz, -0.068, 0.866, 0.068, 0.070, 0.892, 0.074, 0.034, 0.038);
-      const sideSweep = sdEllipsoid(ax, y, pz, 0.074, 0.818, -0.005, 0.028, 0.056, 0.076);
+      // Fuller jowl/cheek contour + tailored swept-forward pompadour seated cleanly on the forehead
+      const jowl = sdEllipsoid(ax, y, pz, 0.044, 0.695, 0.042, 0.022, 0.024, 0.024);
+      const mainQuiff = sdEllipsoid(px - 0.008, y, pz, 0.004, 0.864, 0.016, 0.078, 0.038, 0.082);
+      const frontCrest = sdCapsule(px, y, pz, -0.056, 0.850, 0.046, 0.058, 0.866, 0.052, 0.022, 0.024);
+      const sideSweep = sdEllipsoid(ax, y, pz, 0.070, 0.815, -0.008, 0.022, 0.052, 0.072);
       dHead = smin(dHead, jowl, 0.016);
       dHead = smin(dHead, mainQuiff, 0.018);
       dHead = smin(dHead, frontCrest, 0.016);
