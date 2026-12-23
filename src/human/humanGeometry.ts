@@ -101,39 +101,83 @@ function sdCapsule(
   return Math.sqrt(dx * dx + dy * dy + dz * dz) - r;
 }
 
-function baseFaceSDF(ax: number, y: number, pz: number, jawWidth = 1.0, browHeavy = 1.0): number {
+interface FaceProfile {
+  jawWidth: number;
+  chinWidth: number;
+  browHeavy: number;
+  eyeScale: number;
+  lipFullness: number;
+  cheekProminence: number;
+  noseWidth: number;
+}
+
+const DEFAULT_FACE: FaceProfile = {
+  jawWidth: 1.0,
+  chinWidth: 1.0,
+  browHeavy: 1.0,
+  eyeScale: 1.0,
+  lipFullness: 1.0,
+  cheekProminence: 1.0,
+  noseWidth: 1.0,
+};
+
+function baseFaceSDF(ax: number, y: number, pz: number, p: FaceProfile = DEFAULT_FACE): number {
   const cranium = sdEllipsoid(ax, y, pz, 0, 0.785, -0.012, 0.074, 0.094, 0.092);
-  const forehead = sdEllipsoid(ax, y, pz, 0, 0.804, 0.031, 0.060, 0.054, 0.056);
-  let dHead = smin(cranium, forehead, 0.024);
+  const forehead = sdEllipsoid(ax, y, pz, 0, 0.806, 0.032, 0.058, 0.052, 0.056);
+  let dHead = smin(cranium, forehead, 0.022);
 
-  const cheek = sdEllipsoid(ax, y, pz, 0.044 * jawWidth, 0.742, 0.053, 0.026, 0.020, 0.028);
-  const jaw = sdCapsule(ax, y, pz, 0.056 * jawWidth, 0.735, 0.005, 0.015 * jawWidth, 0.653, 0.070, 0.024, 0.019);
-  const chin = sdEllipsoid(ax, y, pz, 0, 0.653, 0.074, 0.023 * jawWidth, 0.019, 0.022);
-  dHead = smin(dHead, cheek, 0.018);
-  dHead = smin(dHead, jaw, 0.022);
-  dHead = smin(dHead, chin, 0.018);
+  // Subtle temple hollows so the brow & cheekbones pop in 3-point lighting
+  const templeHollow = sdEllipsoid(ax, y, pz, 0.068, 0.782, 0.026, 0.016, 0.026, 0.026);
+  dHead = smax(dHead, -templeHollow, 0.012);
 
-  const brow = sdCapsule(ax, y, pz, 0.0, 0.774, 0.078, 0.043, 0.771, 0.068, 0.011 * browHeavy, 0.009 * browHeavy);
-  dHead = smin(dHead, brow, 0.010);
+  // Sculpted zygomatic cheekbones & jaw with distinct gonial angle
+  const cheek = sdEllipsoid(
+    ax, y, pz,
+    0.044 * p.jawWidth, 0.742, 0.056,
+    0.025 * p.cheekProminence, 0.018 * p.cheekProminence, 0.028
+  );
+  const jawAngle = sdSphere(ax, y, pz, 0.055 * p.jawWidth, 0.718, 0.008, 0.018);
+  const jaw = sdCapsule(ax, y, pz, 0.055 * p.jawWidth, 0.720, 0.008, 0.016 * p.chinWidth, 0.652, 0.072, 0.022, 0.018);
+  const chin = sdEllipsoid(ax, y, pz, 0, 0.652, 0.076, 0.022 * p.chinWidth, 0.018, 0.022);
+  dHead = smin(dHead, cheek, 0.016);
+  dHead = smin(dHead, jawAngle, 0.014);
+  dHead = smin(dHead, jaw, 0.018);
+  dHead = smin(dHead, chin, 0.016);
 
-  const eyeSocket = sdEllipsoid(ax, y, pz, 0.030, 0.757, 0.085, 0.019, 0.014, 0.018);
-  dHead = smax(dHead, -eyeSocket, 0.009);
+  // Defined supraorbital brow ridge
+  const brow = sdCapsule(ax, y, pz, 0.0, 0.775, 0.080, 0.044, 0.772, 0.068, 0.0105 * p.browHeavy, 0.0085 * p.browHeavy);
+  dHead = smin(dHead, brow, 0.008);
 
-  const eyeball = sdSphere(ax, y, pz, 0.030, 0.757, 0.073, 0.0128);
-  dHead = smin(dHead, eyeball, 0.003);
+  // Deeper orbital sockets + upper/lower eyelid rims + eyeballs
+  const eyeSocket = sdEllipsoid(ax, y, pz, 0.030, 0.757, 0.086, 0.0185 * p.eyeScale, 0.0135 * p.eyeScale, 0.019);
+  dHead = smax(dHead, -eyeSocket, 0.007);
 
-  const noseBridge = sdCapsule(ax, y, pz, 0, 0.771, 0.083, 0, 0.731, 0.104, 0.0095, 0.008);
-  const noseTip = sdSphere(ax, y, pz, 0, 0.728, 0.105, 0.010);
-  const nostril = sdEllipsoid(ax, y, pz, 0.011, 0.724, 0.092, 0.007, 0.006, 0.008);
-  dHead = smin(dHead, smin(smin(noseBridge, noseTip, 0.006), nostril, 0.005), 0.008);
+  const eyeball = sdSphere(ax, y, pz, 0.030, 0.757, 0.073, 0.0125 * p.eyeScale);
+  const upperLid = sdCapsule(ax, y, pz, 0.018, 0.761, 0.081, 0.042, 0.760, 0.075, 0.0042, 0.0032);
+  const lowerLid = sdCapsule(ax, y, pz, 0.019, 0.750, 0.080, 0.041, 0.751, 0.074, 0.0035, 0.0028);
+  dHead = smin(dHead, eyeball, 0.0025);
+  dHead = smin(dHead, upperLid, 0.003);
+  dHead = smin(dHead, lowerLid, 0.003);
 
-  const upperLip = sdCapsule(ax, y, pz, 0, 0.701, 0.092, 0.020, 0.699, 0.081, 0.0072, 0.0045);
-  const lowerLip = sdCapsule(ax, y, pz, 0, 0.688, 0.090, 0.018, 0.688, 0.080, 0.0075, 0.0045);
-  dHead = smin(dHead, upperLip, 0.006);
-  dHead = smin(dHead, lowerLip, 0.006);
+  // Crisp nasal bridge, tip, alar wings & subtle philtrum groove
+  const noseBridge = sdCapsule(ax, y, pz, 0, 0.772, 0.084, 0, 0.731, 0.107, 0.008 * p.noseWidth, 0.007 * p.noseWidth);
+  const noseTip = sdSphere(ax, y, pz, 0, 0.728, 0.108, 0.0095 * p.noseWidth);
+  const nostril = sdEllipsoid(ax, y, pz, 0.011 * p.noseWidth, 0.724, 0.094, 0.0072 * p.noseWidth, 0.0058, 0.0082);
+  dHead = smin(dHead, smin(smin(noseBridge, noseTip, 0.005), nostril, 0.0045), 0.0065);
 
-  const mouthCleft = sdCapsule(ax, y, pz, 0, 0.694, 0.095, 0.020, 0.693, 0.084, 0.003, 0.002);
-  dHead = smax(dHead, -mouthCleft, 0.003);
+  const philtrum = sdCapsule(ax, y, pz, 0, 0.720, 0.096, 0, 0.704, 0.095, 0.0032, 0.0032);
+  dHead = smax(dHead, -philtrum, 0.003);
+
+  // Sculpted lips + Cupid's bow + mentolabial chin crease
+  const upperLip = sdCapsule(ax, y, pz, 0, 0.701, 0.094, 0.020, 0.699, 0.082, 0.0068 * p.lipFullness, 0.0042);
+  const lowerLip = sdCapsule(ax, y, pz, 0, 0.688, 0.092, 0.018, 0.688, 0.081, 0.0074 * p.lipFullness, 0.0042);
+  dHead = smin(dHead, upperLip, 0.005);
+  dHead = smin(dHead, lowerLip, 0.005);
+
+  const mouthCleft = sdCapsule(ax, y, pz, 0, 0.694, 0.097, 0.020, 0.693, 0.085, 0.0028, 0.0018);
+  const chinCrease = sdCapsule(ax, y, pz, 0, 0.676, 0.088, 0.016, 0.675, 0.082, 0.004, 0.003);
+  dHead = smax(dHead, -mouthCleft, 0.0025);
+  dHead = smax(dHead, -chinCrease, 0.004);
 
   const ear = sdEllipsoid(ax, y, pz, 0.075, 0.748, -0.006, 0.009, 0.026, 0.016);
   dHead = smin(dHead, ear, 0.006);
@@ -151,7 +195,15 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
 
   if (modelId === 'male') {
     if (y > 0.56) {
-      dHead = baseFaceSDF(ax, y, pz, 1.0, 1.0);
+      dHead = baseFaceSDF(ax, y, pz, {
+        jawWidth: 1.04,
+        chinWidth: 1.02,
+        browHeavy: 1.08,
+        eyeScale: 1.0,
+        lipFullness: 0.96,
+        cheekProminence: 1.06,
+        noseWidth: 1.0,
+      });
     }
 
     if (y > 0.42 && y < 0.72) {
@@ -182,11 +234,21 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
     }
   } else if (modelId === 'trump') {
     if (y > 0.54) {
-      dHead = baseFaceSDF(ax, y, pz, 1.08, 1.02);
-      // Iconic tall swept-forward pompadour & full side-swept hair volume
+      dHead = baseFaceSDF(ax, y, pz, {
+        jawWidth: 1.12,
+        chinWidth: 1.10,
+        browHeavy: 1.12,
+        eyeScale: 0.88,
+        lipFullness: 1.05,
+        cheekProminence: 1.14,
+        noseWidth: 1.05,
+      });
+      // Fuller jowl/cheek contour + signature tall swept-forward pompadour
+      const jowl = sdEllipsoid(ax, y, pz, 0.048, 0.695, 0.045, 0.024, 0.026, 0.026);
       const mainQuiff = sdEllipsoid(px - 0.010, y, pz, 0.008, 0.888, 0.034, 0.088, 0.052, 0.095);
       const frontCrest = sdCapsule(px, y, pz, -0.068, 0.866, 0.068, 0.070, 0.892, 0.074, 0.034, 0.038);
       const sideSweep = sdEllipsoid(ax, y, pz, 0.074, 0.818, -0.005, 0.028, 0.056, 0.076);
+      dHead = smin(dHead, jowl, 0.016);
       dHead = smin(dHead, mainQuiff, 0.018);
       dHead = smin(dHead, frontCrest, 0.016);
       dHead = smin(dHead, sideSweep, 0.014);
@@ -223,7 +285,15 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
     }
   } else if (modelId === 'female') {
     if (y > 0.54) {
-      dHead = baseFaceSDF(ax, y, pz, 0.88, 0.78);
+      dHead = baseFaceSDF(ax, y, pz, {
+        jawWidth: 0.86,
+        chinWidth: 0.82,
+        browHeavy: 0.72,
+        eyeScale: 1.08,
+        lipFullness: 1.16,
+        cheekProminence: 1.08,
+        noseWidth: 0.84,
+      });
       // Full wavy hair framing the face and cascading onto shoulders
       const hairCrown = sdEllipsoid(ax, y, pz, 0, 0.808, -0.022, 0.092, 0.102, 0.106);
       const hairSide = sdCapsule(ax, y, pz, 0.072, 0.790, -0.020, 0.094, 0.535, -0.028, 0.036, 0.032);
@@ -270,13 +340,17 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
       const brow = sdCapsule(ax, y, pz, 0, 0.778, 0.100, 0.072, 0.762, 0.068, 0.018, 0.015);
       const maskTri = sdCapsule(ax, y, pz, 0, 0.742, 0.098, 0, 0.648, 0.122, 0.032, 0.048);
       const cheekSlope = sdCapsule(ax, y, pz, 0.066, 0.725, 0.042, 0.028, 0.654, 0.104, 0.026, 0.024);
+      const tusk = sdCapsule(ax, y, pz, 0.036, 0.675, 0.098, 0.018, 0.642, 0.120, 0.010, 0.009);
       dHead = smin(dome, flareWing, 0.024);
       dHead = smin(dHead, centerRidge, 0.008);
       dHead = smin(dHead, brow, 0.010);
       dHead = smin(dHead, maskTri, 0.016);
       dHead = smin(dHead, cheekSlope, 0.016);
+      dHead = smin(dHead, tusk, 0.006);
       const lens = sdEllipsoid(ax, y, pz, 0.034, 0.752, 0.104, 0.022, 0.014, 0.016);
+      const grillGroove = sdCapsule(ax, y, pz, 0.012, 0.692, 0.118, 0.012, 0.652, 0.125, 0.0035, 0.0035);
       dHead = smax(dHead, -lens, 0.005);
+      dHead = smax(dHead, -grillGroove, 0.003);
     }
 
     if (y > 0.42 && y < 0.72) {
@@ -305,8 +379,16 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
     }
   } else if (modelId === 'hulk') {
     if (y > 0.54) {
-      // Heavy square Hulk jaw, massive brow ridge, tousled hair
-      dHead = baseFaceSDF(ax, y, pz, 1.32, 1.55);
+      // Heavy square Hulk jaw, massive brow ridge, broad nose, tousled hair
+      dHead = baseFaceSDF(ax, y, pz, {
+        jawWidth: 1.32,
+        chinWidth: 1.35,
+        browHeavy: 1.60,
+        eyeScale: 0.94,
+        lipFullness: 1.15,
+        cheekProminence: 1.25,
+        noseWidth: 1.28,
+      });
       const hair = sdEllipsoid(ax, y, pz, 0, 0.855, 0.005, 0.084, 0.054, 0.092);
       dHead = smin(dHead, hair, 0.018);
     }
@@ -341,11 +423,21 @@ export function humanSDF(px: number, py: number, pz: number, modelId: HumanModel
     }
   } else if (modelId === 'doom') {
     if (y > 0.54) {
-      // Iconic pointed medieval hood framing a sculpted steel faceplate
-      dHead = baseFaceSDF(ax, y, pz, 1.05, 1.25);
+      // Iconic pointed medieval hood framing a sharp riveted steel faceplate
+      dHead = baseFaceSDF(ax, y, pz, {
+        jawWidth: 1.06,
+        chinWidth: 1.08,
+        browHeavy: 1.35,
+        eyeScale: 0.86,
+        lipFullness: 0.72,
+        cheekProminence: 1.18,
+        noseWidth: 0.95,
+      });
+      const mouthGrill = sdBox(ax, y, pz, 0, 0.692, 0.094, 0.022, 0.011, 0.010, 0.003);
       const hoodPeak = sdCapsule(ax, y, pz, 0, 0.855, -0.012, 0, 0.935, 0.018, 0.106, 0.024);
       const hoodSide = sdCapsule(ax, y, pz, 0.082, 0.820, 0.014, 0.106, 0.570, -0.015, 0.040, 0.050);
       const hoodBack = sdEllipsoid(ax, y, pz, 0, 0.755, -0.048, 0.112, 0.165, 0.095);
+      dHead = smin(dHead, mouthGrill, 0.004);
       dHead = smin(dHead, hoodPeak, 0.022);
       dHead = smin(dHead, hoodSide, 0.020);
       dHead = smin(dHead, hoodBack, 0.022);
@@ -422,12 +514,12 @@ interface SeedBox {
 function getBoxesForModel(modelId: HumanModelId): SeedBox[] {
   const wide = modelId === 'hulk' ? 0.22 : modelId === 'vader' || modelId === 'doom' ? 0.14 : modelId === 'trump' ? 0.06 : 0.02;
   return [
-    { minX: -0.115, maxX: 0.115, minY: 0.230, maxY: 0.560, minZ: 0.010, maxZ: 0.155, weight: 0.22, faceMask: 1.0 },
-    { minX: -0.145, maxX: 0.145, minY: 0.210, maxY: 0.580, minZ: -0.145, maxZ: 0.055, weight: 0.11, faceMask: 0.45 },
-    { minX: -0.185 - wide * 0.6, maxX: 0.185 + wide * 0.6, minY: 0.105, maxY: 0.295, minZ: -0.110, maxZ: 0.110, weight: 0.10, faceMask: 0.30 },
-    { minX: -0.250 - wide, maxX: 0.250 + wide, minY: -0.740, maxY: 0.175, minZ: -0.195, maxZ: 0.195, weight: 0.35, faceMask: 0.15 },
-    { minX: -0.340 - wide, maxX: -0.125, minY: -0.740, maxY: 0.200, minZ: -0.150, maxZ: 0.130, weight: 0.11, faceMask: 0.10 },
-    { minX: 0.125, maxX: 0.340 + wide, minY: -0.740, maxY: 0.200, minZ: -0.150, maxZ: 0.130, weight: 0.11, faceMask: 0.10 },
+    { minX: -0.115, maxX: 0.115, minY: 0.230, maxY: 0.560, minZ: 0.010, maxZ: 0.155, weight: 0.28, faceMask: 1.0 },
+    { minX: -0.145, maxX: 0.145, minY: 0.210, maxY: 0.580, minZ: -0.145, maxZ: 0.055, weight: 0.10, faceMask: 0.45 },
+    { minX: -0.185 - wide * 0.6, maxX: 0.185 + wide * 0.6, minY: 0.105, maxY: 0.295, minZ: -0.110, maxZ: 0.110, weight: 0.09, faceMask: 0.30 },
+    { minX: -0.250 - wide, maxX: 0.250 + wide, minY: -0.740, maxY: 0.175, minZ: -0.195, maxZ: 0.195, weight: 0.33, faceMask: 0.15 },
+    { minX: -0.340 - wide, maxX: -0.125, minY: -0.740, maxY: 0.200, minZ: -0.150, maxZ: 0.130, weight: 0.10, faceMask: 0.10 },
+    { minX: 0.125, maxX: 0.340 + wide, minY: -0.740, maxY: 0.200, minZ: -0.150, maxZ: 0.130, weight: 0.10, faceMask: 0.10 },
   ];
 }
 
