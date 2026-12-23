@@ -29,22 +29,86 @@ canvas {
 
 .strength-control {
   position: fixed;
-  bottom: 24px;
+  bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
   padding: 8px 14px;
-  opacity: 0.42;
+  border-radius: 999px;
+  background: rgba(10, 10, 14, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  opacity: 0.62;
   transition: opacity 0.25s ease;
   z-index: 10;
   touch-action: auto;
 }
 
-.strength-control:hover,
-.strength-control:focus-within {
-  opacity: 0.92;
+.model-bar {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(10, 10, 14, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(10px);
+  opacity: 0.68;
+  transition: opacity 0.25s ease;
+  z-index: 10;
+  touch-action: auto;
+}
+
+.hud-bar:hover,
+.hud-bar:focus-within {
+  opacity: 0.96;
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-pill {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: transparent;
+  color: rgba(212, 216, 224, 0.72);
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.hud-pill:hover {
+  border-color: rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+}
+
+.hud-pill.is-active {
+  background: rgba(230, 207, 168, 0.18);
+  border-color: rgba(230, 207, 168, 0.75);
+  color: #f5efe3;
+}
+
+.hud-action:active {
+  transform: scale(0.94);
 }
 
 .strength-label,

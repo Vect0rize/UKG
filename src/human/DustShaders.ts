@@ -141,6 +141,8 @@ uniform vec3 uCursorVel3D;
 uniform float uCursorSpeed;
 uniform float uCursorActive;
 uniform float uCursorStrength;
+uniform float uForceMode;    // 0.0 = Repel, 1.0 = Attract, 2.0 = Vortex
+uniform float uScatterPulse; // > 0.0 = Blast outward into dust nebula
 
 uniform vec2 uHeadRot;
 uniform vec2 uNeckRot;
@@ -199,9 +201,18 @@ void main() {
       float falloff = pow(1.0 - normDist, 2.0) * uCursorActive * uCursorStrength;
       vec3 dir = dist > 0.0002 ? diff / dist : safeNorm(normData.xyz);
 
-      // Slow movement: delicate parting; Fast movement: wake + turbulence
-      float repelStrength = mix(3.2, 8.2, fastFactor);
-      vec3 radialRepel = dir * repelStrength * falloff;
+      // Mode 0: Repel | Mode 1: Attract | Mode 2: Vortex
+      vec3 primaryForce = vec3(0.0);
+      if (uForceMode < 0.5) {
+        float repelStrength = mix(3.2, 8.2, fastFactor);
+        primaryForce = dir * repelStrength * falloff;
+      } else if (uForceMode < 1.5) {
+        float attractStrength = mix(3.6, 8.8, fastFactor);
+        primaryForce = -dir * attractStrength * falloff;
+      } else {
+        vec3 vortexAxis = safeNorm(cross(dir, vec3(0.0, 0.85, 0.52)));
+        primaryForce = vortexAxis * (8.5 * falloff) - dir * (1.2 * falloff);
+      }
 
       vec3 wakePush = uCursorVel3D * (1.75 * falloff * (0.35 + fastFactor * 1.4));
       vec3 velDir = uCursorSpeed > 0.01 ? safeNorm(uCursorVel3D) : vec3(0.0, 0.0, 1.0);
@@ -209,8 +220,16 @@ void main() {
       vec3 swirl = swirlAxis * (2.5 * fastFactor * falloff);
       vec3 turb = curlNoise(pos * 4.8 + vec3(uTime * 1.1)) * mix(0.75, 4.4, fastFactor) * falloff;
 
-      cursorForce = radialRepel + wakePush + swirl + turb;
+      cursorForce = primaryForce + wakePush + swirl + turb;
     }
+  }
+
+  // Scatter / Explode impulse across the entire figure
+  vec3 scatterForce = vec3(0.0);
+  if (uScatterPulse > 0.001) {
+    vec3 outDir = safeNorm(pos - vec3(0.0, 0.02, 0.0));
+    vec3 scatterCurl = curlNoise(pos * 3.8 + vec3(uTime * 2.3));
+    scatterForce = (outDir * 14.0 + scatterCurl * 9.5) * uScatterPulse;
   }
 
   float speed = length(vel);
@@ -220,7 +239,7 @@ void main() {
   }
 
   float dt = clamp(uDt, 0.0001, 0.033);
-  vec3 totalForce = springForce + cursorForce + flightCurl;
+  vec3 totalForce = springForce + cursorForce + scatterForce + flightCurl;
   vel += totalForce * dt;
 
   float dampRate = mix(5.4, 3.8, energy);
@@ -253,6 +272,8 @@ uniform vec3 uCursor3D;
 uniform float uCursorSpeed;
 uniform float uCursorActive;
 uniform float uCursorStrength;
+uniform float uForceMode;    // 0.0 = Repel, 1.0 = Attract, 2.0 = Vortex
+uniform float uScatterPulse; // > 0.0 = Blast outward into dust nebula
 uniform vec2 uHeadRot;
 uniform vec2 uNeckRot;
 uniform vec2 uTorsoRot;

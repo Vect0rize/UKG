@@ -124,6 +124,8 @@ export class DustSimulation {
         uCursorSpeed: { value: 0 },
         uCursorActive: { value: 0 },
         uCursorStrength: { value: 1.0 },
+        uForceMode: { value: 0.0 },
+        uScatterPulse: { value: 0.0 },
         uHeadRot: { value: new THREE.Vector2() },
         uNeckRot: { value: new THREE.Vector2() },
         uTorsoRot: { value: new THREE.Vector2() },
@@ -144,6 +146,8 @@ export class DustSimulation {
         uCursorSpeed: { value: 0 },
         uCursorActive: { value: 0 },
         uCursorStrength: { value: 1.0 },
+        uForceMode: { value: 0.0 },
+        uScatterPulse: { value: 0.0 },
         uHeadRot: { value: new THREE.Vector2() },
         uNeckRot: { value: new THREE.Vector2() },
         uTorsoRot: { value: new THREE.Vector2() },
@@ -165,6 +169,15 @@ export class DustSimulation {
     return tex;
   }
 
+  updateTargetData(data: HumanParticleData) {
+    (this.restTex.image.data as Float32Array).set(data.restPositions);
+    this.restTex.needsUpdate = true;
+    (this.normalTex.image.data as Float32Array).set(data.normals);
+    this.normalTex.needsUpdate = true;
+    (this.weightsTex.image.data as Float32Array).set(data.weights);
+    this.weightsTex.needsUpdate = true;
+  }
+
   step(
     gl: THREE.WebGLRenderer,
     time: number,
@@ -174,6 +187,8 @@ export class DustSimulation {
     cursorSpeed: number,
     cursorActive: number,
     cursorStrength: number,
+    forceMode: number,
+    scatterPulse: number,
     headRot: THREE.Vector2,
     neckRot: THREE.Vector2,
     torsoRot: THREE.Vector2
@@ -194,6 +209,8 @@ export class DustSimulation {
     vu.uCursorSpeed.value = cursorSpeed;
     vu.uCursorActive.value = cursorActive;
     vu.uCursorStrength.value = cursorStrength;
+    vu.uForceMode.value = forceMode;
+    vu.uScatterPulse.value = scatterPulse;
     vu.uHeadRot.value.copy(headRot);
     vu.uNeckRot.value.copy(neckRot);
     vu.uTorsoRot.value.copy(torsoRot);

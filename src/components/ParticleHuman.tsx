@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { generateHumanParticles } from '../human/humanGeometry';
+import { generateHumanParticles, type HumanModelId } from '../human/humanGeometry';
 import { DustSimulation } from '../human/DustSimulation';
 import { renderVertexShader, renderFragmentShader } from '../human/DustShaders';
 
@@ -25,6 +25,9 @@ interface ParticleHumanProps {
   pointerState: React.MutableRefObject<PointerState>;
   cursorStrengthRef: React.MutableRefObject<number>;
   palette: ParticlePalette;
+  modelId: HumanModelId;
+  forceModeRef: React.MutableRefObject<number>;
+  scatterPulseRef: React.MutableRefObject<number>;
 }
 
 function getOptimalTexSize(): number {
@@ -36,16 +39,23 @@ function getOptimalTexSize(): number {
   return 208; // 43,264 particles
 }
 
-export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: ParticleHumanProps) {
+export function ParticleHuman({
+  pointerState,
+  cursorStrengthRef,
+  palette,
+  modelId,
+  forceModeRef,
+  scatterPulseRef,
+}: ParticleHumanProps) {
   const { gl, camera } = useThree();
   const pointsRef = useRef<THREE.Points>(null);
   const simRef = useRef<DustSimulation | null>(null);
 
   const texSize = useMemo(() => getOptimalTexSize(), []);
-  const particleData = useMemo(() => generateHumanParticles(texSize), [texSize]);
+  const initialData = useMemo(() => generateHumanParticles(texSize, 'male'), [texSize]);
 
   const geometry = useMemo(() => {
-    const count = particleData.count;
+    const count = initialData.count;
     const geo = new THREE.BufferGeometry();
 
     const positions = new Float32Array(count * 3);
@@ -55,26 +65,26 @@ export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: Part
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;
       const i4 = i * 4;
-      positions[i3] = particleData.restPositions[i4];
-      positions[i3 + 1] = particleData.restPositions[i4 + 1];
-      positions[i3 + 2] = particleData.restPositions[i4 + 2];
+      positions[i3] = initialData.restPositions[i4];
+      positions[i3 + 1] = initialData.restPositions[i4 + 1];
+      positions[i3 + 2] = initialData.restPositions[i4 + 2];
 
       const col = i % texSize;
       const row = Math.floor(i / texSize);
       simUvs[i * 2] = (col + 0.5) / texSize;
       simUvs[i * 2 + 1] = (row + 0.5) / texSize;
 
-      randoms[i4] = particleData.randoms[i4];
-      randoms[i4 + 1] = particleData.randoms[i4 + 1];
-      randoms[i4 + 2] = particleData.randoms[i4 + 2];
-      randoms[i4 + 3] = particleData.randoms[i4 + 3];
+      randoms[i4] = initialData.randoms[i4];
+      randoms[i4 + 1] = initialData.randoms[i4 + 1];
+      randoms[i4 + 2] = initialData.randoms[i4 + 2];
+      randoms[i4 + 3] = initialData.randoms[i4 + 3];
     }
 
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geo.setAttribute('aSimUv', new THREE.BufferAttribute(simUvs, 2));
     geo.setAttribute('aRandom', new THREE.BufferAttribute(randoms, 4));
     return geo;
-  }, [particleData, texSize]);
+  }, [initialData, texSize]);
 
   const material = useMemo(() => {
     return new THREE.ShaderMaterial({
@@ -103,7 +113,7 @@ export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: Part
 
   // Create & dispose GPGPU simulation strictly inside useEffect so React StrictMode never uses disposed FBOs
   useEffect(() => {
-    const sim = new DustSimulation(gl, particleData);
+    const sim = new DustSimulation(gl, initialData);
     simRef.current = sim;
     material.uniforms.tPosition.value = sim.currentPositionTexture;
     material.uniforms.tVelocity.value = sim.currentVelocityTexture;
@@ -114,10 +124,25 @@ export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: Part
       sim.dispose();
       simRef.current = null;
     };
-  }, [gl, particleData, material]);
+  }, [gl, initialData, material]);
+
+  // Morph live particles smoothly whenever the selected character model changes
+  const isFirstModelMount = useRef(true);
+  useEffect(() => {
+    if (isFirstModelMount.current) {
+      isFirstModelMount.current = false;
+      if (modelId === 'male') return;
+    }
+    const sim = simRef.current;
+    if (!sim) return;
+    const nextData = generateHumanParticles(texSize, modelId);
+    sim.updateTargetData(nextData);
+    scatterPulseRef.current = Math.max(scatterPulseRef.current, 0.42);
+  }, [modelId, texSize, scatterPulseRef]);
 
   // Persistent scratch math objects
   const raycaster = useMemo(() => new THREE.Raycaster(), []);
+  const camDir = useMemo(() => new THREE.Vector3(), []);
   const interactionPlane = useMemo(() => new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.06), []);
   const rawHit = useMemo(() => new THREE.Vector3(), []);
   const smoothCursor = useRef(new THREE.Vector3(0, 0.25, 0.06));
@@ -145,6 +170,8 @@ export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: Part
     smoothActive.current += (targetActive - smoothActive.current) * (1.0 - Math.exp(-8.0 * dt));
 
     if (pState.active) {
+      camera.getWorldDirection(camDir).negate();
+      interactionPlane.set(camDir, -0.06);
       raycaster.setFromCamera(pState.ndc, camera);
       if (raycaster.ray.intersectPlane(interactionPlane, rawHit)) {
         const lerpAlpha = 1.0 - Math.exp(-24.0 * dt);
@@ -192,6 +219,9 @@ export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: Part
     torsoRot.current.x += (targetHeadYaw * 0.28 - torsoRot.current.x) * torsoLerp;
     torsoRot.current.y += (targetHeadPitch * 0.14 - torsoRot.current.y) * torsoLerp;
 
+    const scatter = scatterPulseRef.current;
+    scatterPulseRef.current = Math.max(0, scatter - dt * 2.4);
+
     sim.step(
       gl,
       time,
@@ -201,6 +231,8 @@ export function ParticleHuman({ pointerState, cursorStrengthRef, palette }: Part
       smoothSpeed.current,
       smoothActive.current,
       cursorStrengthRef.current,
+      forceModeRef.current,
+      scatter,
       headRot.current,
       neckRot.current,
       torsoRot.current
